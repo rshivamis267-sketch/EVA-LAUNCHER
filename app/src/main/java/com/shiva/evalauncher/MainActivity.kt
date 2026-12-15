@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +33,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,13 +42,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -104,6 +110,56 @@ class MainActivity : ComponentActivity() {
                 onTodoOpenChange = { isTodoOpenState.value = it }
             )
         }
+    }
+}
+
+@Composable
+fun EvaMicIcon(tint: Color, size: Dp = 24.dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val strokeWidth = w * 0.09f
+
+        // Mic capsule
+        val capsuleW = w * 0.34f
+        val capsuleH = h * 0.50f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset((w - capsuleW) / 2f, h * 0.08f),
+            size = Size(capsuleW, capsuleH),
+            cornerRadius = CornerRadius(capsuleW / 2f, capsuleW / 2f)
+        )
+
+        // Outer U-arc
+        val arcW = w * 0.62f
+        val arcH = h * 0.56f
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset((w - arcW) / 2f, h * 0.16f),
+            size = Size(arcW, arcH),
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        )
+
+        // Stand stem
+        drawLine(
+            color = tint,
+            start = Offset(w / 2f, h * 0.72f),
+            end = Offset(w / 2f, h * 0.90f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+
+        // Base line
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.32f, h * 0.90f),
+            end = Offset(w * 0.68f, h * 0.90f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
     }
 }
 
@@ -219,12 +275,10 @@ fun CenterHomeScreen(installedApps: List<AppInfo>) {
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
-    // Eva Voice States
     var isEvaActive by remember { mutableStateOf(loadEvaActiveState(context)) }
     var isListening by remember { mutableStateOf(false) }
     var evaStatusText by remember { mutableStateOf("Tap mic & speak") }
 
-    // Permission Launcher
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -272,7 +326,6 @@ fun CenterHomeScreen(installedApps: List<AppInfo>) {
                     fontWeight = FontWeight.Light
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                // Stealth Indicator: White dot = Eva Active, Hidden = Eva Turned Off
                 if (isEvaActive) {
                     Box(
                         modifier = Modifier
@@ -340,11 +393,9 @@ fun CenterHomeScreen(installedApps: List<AppInfo>) {
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Eva Voice",
+                EvaMicIcon(
                     tint = if (isListening) Color.White else Color(0xFFBDBDBD),
-                    modifier = Modifier.size(28.dp)
+                    size = 28.dp
                 )
             }
 
@@ -369,7 +420,6 @@ fun CenterHomeScreen(installedApps: List<AppInfo>) {
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Multi-color style 'G' mark
                 Text(
                     text = "G",
                     color = Color(0xFF4285F4),
@@ -386,22 +436,18 @@ fun CenterHomeScreen(installedApps: List<AppInfo>) {
                     modifier = Modifier.weight(1f)
                 )
 
-                // Google Voice Search Button
                 IconButton(
                     onClick = { openGoogleVoiceSearch(context) },
                     modifier = Modifier.size(34.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Google Voice Search",
+                    EvaMicIcon(
                         tint = Color(0xFFBDBDBD),
-                        modifier = Modifier.size(20.dp)
+                        size = 20.dp
                     )
                 }
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                // Google Lens Button
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -511,7 +557,6 @@ private fun processEvaCommand(
 ) {
     val cmd = rawCommand.lowercase(Locale.getDefault()).trim()
 
-    // 1. Check Wake Command ("इवा ओपन इवा" / "eva open eva" / "eva turn on")
     val isWakeCommand = (cmd.contains("open eva") || cmd.contains("ओपन इवा") ||
             cmd.contains("eva chalu") || cmd.contains("इवा चालू") ||
             cmd.contains("turn on eva") || cmd.contains("eva turn on"))
@@ -522,13 +567,11 @@ private fun processEvaCommand(
         return
     }
 
-    // 2. If Eva is in Stealth Off mode, ignore all other commands silently
     if (!isEvaActive) {
         onStatusChange("Tap mic & speak")
         return
     }
 
-    // 3. Check Stealth Turn Off Command ("इवा टर्न ऑफ" / "eva turn off" / "इवा बंद")
     val isSleepCommand = (cmd.contains("turn off") || cmd.contains("टर्न ऑफ") ||
             cmd.contains("eva off") || cmd.contains("इवा ऑफ") ||
             cmd.contains("इवा बंद"))
@@ -539,7 +582,6 @@ private fun processEvaCommand(
         return
     }
 
-    // Clean wake word "eva" / "इवा" from command
     val cleaned = cmd
         .replace("इवा", "")
         .replace("eva", "")
@@ -547,7 +589,6 @@ private fun processEvaCommand(
         .replace("प्लीज", "")
         .trim()
 
-    // 4. Check Calling Command ("पापा को फोन मिला दो" / "call papa" / "कॉल पापा")
     val callKeywords = listOf("call", "कॉल", "फोन मिला", "फोन लगा", "मिला दो", "लगा दो", "phone mila", "phone laga")
     val isCallRequest = callKeywords.any { cleaned.contains(it) }
 
@@ -572,7 +613,6 @@ private fun processEvaCommand(
         }
     }
 
-    // 5. Otherwise treat as App Open Command ("ओपन Gmail", "WhatsApp चालू करो", "Gemini खोल दो")
     var appQuery = cleaned
     val openRemoveWords = listOf("open", "ओपन", "खोलो", "खोल", "दो", "चालू", "करो", "chalu", "karo", "kholo", "start", "launch")
     openRemoveWords.forEach { word ->
@@ -596,7 +636,6 @@ private fun findBestMatchingApp(query: String, apps: List<AppInfo>): AppInfo? {
     val q = query.lowercase(Locale.getDefault()).trim()
     if (q.isEmpty()) return null
 
-    // Common Hindi/Phonetic aliases
     val normalizedQuery = when (q) {
         "व्हाट्सएप", "व्हाट्सऐप", "what's up", "whats up" -> "whatsapp"
         "जीमेल", "जिमेल" -> "gmail"
@@ -609,16 +648,10 @@ private fun findBestMatchingApp(query: String, apps: List<AppInfo>): AppInfo? {
         else -> q
     }
 
-    // 1. Exact match
     apps.firstOrNull { it.label.equals(normalizedQuery, ignoreCase = true) }?.let { return it }
-
-    // 2. Starts with
     apps.firstOrNull { it.label.startsWith(normalizedQuery, ignoreCase = true) }?.let { return it }
-
-    // 3. Contains
     apps.firstOrNull { it.label.contains(normalizedQuery, ignoreCase = true) }?.let { return it }
 
-    // 4. Fuzzy match (Levenshtein distance <= 2 for slight offline speech typos)
     return apps.minByOrNull { levenshtein(normalizedQuery, it.label.lowercase(Locale.getDefault())) }
         ?.takeIf { levenshtein(normalizedQuery, it.label.lowercase(Locale.getDefault())) <= 2 }
 }
@@ -716,7 +749,6 @@ private fun openGoogleVoiceSearch(context: Context) {
 
 private fun openGoogleLens(context: Context) {
     try {
-        // Direct Google Lens intent inside Google App
         val lensIntent = Intent(Intent.ACTION_VIEW).apply {
             data = Uri.parse("google://lens")
             setPackage("com.google.android.googlequicksearchbox")
