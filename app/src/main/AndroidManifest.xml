@@ -10,13 +10,8 @@
 
     <queries>
         <package android:name="com.google.android.googlequicksearchbox" />
-        <package android:name="com.google.ar.lens" />
-        <package android:name="com.google.android.apps.bard" />
         <intent>
             <action android:name="android.intent.action.WEB_SEARCH" />
-        </intent>
-        <intent>
-            <action android:name="android.speech.action.WEB_SEARCH" />
         </intent>
     </queries>
 
@@ -42,5 +37,31 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 1. Notification Listener Service (Top Pill & Popup ke liye) -->
+        <service
+            android:name=".EvaNotificationListener"
+            android:exported="true"
+            android:label="Eva Notification Pill"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 2. Accessibility Service (1-Finger Notification Shade Block ke liye) -->
+        <service
+            android:name=".EvaShadeGuardService"
+            android:exported="true"
+            android:label="Eva Notification Shade Guard"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
     </application>
 </manifest>
