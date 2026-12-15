@@ -55,7 +55,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Back dabane par Left ya Right page se Center Home par wapas aayein
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (currentPageState.value != LauncherPage.CENTER_HOME) {
@@ -78,19 +77,22 @@ fun EvaLauncherStep2(
     currentPage: LauncherPage,
     onPageChange: (LauncherPage) -> Unit
 ) {
-    // 3-Finger Swipe Detection Modifier
+    // Improved 3-Finger Swipe Detection
     val threeFingerModifier = Modifier.pointerInput(currentPage) {
         awaitEachGesture {
             var startAvgX: Float? = null
             var lastAvgX: Float? = null
-            var wasThreeFingers = false
+            var maxFingers = 0
 
             while (true) {
                 val event = awaitPointerEvent()
                 val pressedPointers = event.changes.filter { it.pressed }
 
-                if (pressedPointers.size == 3) {
-                    wasThreeFingers = true
+                if (pressedPointers.size > maxFingers) {
+                    maxFingers = pressedPointers.size
+                }
+
+                if (pressedPointers.size >= 3) {
                     val avgX = pressedPointers.map { it.position.x }.average().toFloat()
                     if (startAvgX == null) {
                         startAvgX = avgX
@@ -98,21 +100,20 @@ fun EvaLauncherStep2(
                     lastAvgX = avgX
                 }
 
-                // Jab saari ungliyan screen se uth jayein
                 if (pressedPointers.isEmpty()) {
-                    if (wasThreeFingers && startAvgX != null && lastAvgX != null) {
+                    if (maxFingers >= 3 && startAvgX != null && lastAvgX != null) {
                         val deltaX = lastAvgX - startAvgX
-                        val swipeThreshold = 120f // Minimum swipe distance
+                        val swipeThreshold = 80f // Zyada responsive threshold
 
                         if (deltaX < -swipeThreshold) {
-                            // 3-Finger Swipe Left -> Right side (All Apps) khulega
+                            // 3-Finger Swipe Left -> Right Page (All Apps)
                             when (currentPage) {
                                 LauncherPage.LEFT_FOLDERS -> onPageChange(LauncherPage.CENTER_HOME)
                                 LauncherPage.CENTER_HOME -> onPageChange(LauncherPage.RIGHT_APPS)
                                 LauncherPage.RIGHT_APPS -> {}
                             }
                         } else if (deltaX > swipeThreshold) {
-                            // 3-Finger Swipe Right -> Left side (Folders) khulega
+                            // 3-Finger Swipe Right -> Left Page (Folders)
                             when (currentPage) {
                                 LauncherPage.RIGHT_APPS -> onPageChange(LauncherPage.CENTER_HOME)
                                 LauncherPage.CENTER_HOME -> onPageChange(LauncherPage.LEFT_FOLDERS)
@@ -129,7 +130,9 @@ fun EvaLauncherStep2(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF000000)) // Pure AMOLED Black
+            .background(Color(0xFF000000))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .then(threeFingerModifier)
     ) {
         when (currentPage) {
@@ -152,7 +155,6 @@ fun CenterHomeScreen() {
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
-    // To-Do State
     var todoList by remember { mutableStateOf(loadTodos(context)) }
     var isAddingTask by remember { mutableStateOf(false) }
     var newTaskText by remember { mutableStateOf("") }
@@ -171,9 +173,8 @@ fun CenterHomeScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 32.dp)
+            .padding(horizontal = 24.dp, vertical = 24.dp)
     ) {
-        // 1. Clock & Date
         Text(
             text = currentTime,
             color = Color.White,
@@ -186,51 +187,51 @@ fun CenterHomeScreen() {
             fontSize = 15.sp
         )
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        // 2. Top Minimal To-Do List Header
+        // Top Minimal To-Do List Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "TO-DO",
-                color = Color(0xFF757575),
-                fontSize = 12.sp,
+                text = "TO-DO LIST",
+                color = Color(0xFFBDBDBD),
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp
+                letterSpacing = 1.2.sp
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .background(Color(0xFF1A1A1A), RoundedCornerShape(6.dp))
                     .clickable { isAddingTask = !isAddingTask }
-                    .padding(4.dp)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = "Add Task",
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (isAddingTask) "Close" else "Add",
+                    text = if (isAddingTask) "Close" else "Add Task",
                     color = Color.White,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
                 )
             }
         }
 
-        // New Task Input Field
         if (isAddingTask) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF121212), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .background(Color(0xFF161616), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BasicTextField(
@@ -242,7 +243,7 @@ fun CenterHomeScreen() {
                     modifier = Modifier.weight(1f),
                     decorationBox = { innerTextField ->
                         if (newTaskText.isEmpty()) {
-                            Text("Naya task likhein...", color = Color(0xFF616161), fontSize = 15.sp)
+                            Text("Naya task likhein...", color = Color(0xFF757575), fontSize = 15.sp)
                         }
                         innerTextField()
                     }
@@ -274,11 +275,19 @@ fun CenterHomeScreen() {
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Task Items List
+        if (todoList.isEmpty() && !isAddingTask) {
+            Text(
+                text = "Koi task nahi hai. '+ Add Task' par tap karein.",
+                color = Color(0xFF555555),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 220.dp)
+                .heightIn(max = 240.dp)
         ) {
             items(todoList, key = { it.id }) { item ->
                 Row(
@@ -296,7 +305,7 @@ fun CenterHomeScreen() {
                 ) {
                     Text(
                         text = if (item.isDone) "✓  ${item.text}" else "•  ${item.text}",
-                        color = if (item.isDone) Color(0xFF555555) else Color(0xFFE0E0E0),
+                        color = if (item.isDone) Color(0xFF616161) else Color(0xFFE0E0E0),
                         fontSize = 15.sp,
                         textDecoration = if (item.isDone) TextDecoration.LineThrough else TextDecoration.None,
                         modifier = Modifier.weight(1f)
@@ -312,7 +321,7 @@ fun CenterHomeScreen() {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Delete",
-                            tint = Color(0xFF424242),
+                            tint = Color(0xFF616161),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -324,7 +333,7 @@ fun CenterHomeScreen() {
 
         Text(
             text = "STEP 2 • 3-FINGER SWIPE & TO-DO READY",
-            color = Color(0xFF333333),
+            color = Color(0xFF555555),
             fontSize = 11.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
@@ -349,13 +358,12 @@ fun PlaceholderPage(title: String, subtitle: String) {
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = subtitle,
-            color = Color(0xFF888888),
+            color = Color(0xFF9E9E9E),
             fontSize = 14.sp
         )
     }
 }
 
-// Local Storage Helper Functions
 private fun saveTodos(context: Context, list: List<TodoItem>) {
     val prefs = context.getSharedPreferences("eva_prefs", Context.MODE_PRIVATE)
     val jsonArray = JSONArray()
