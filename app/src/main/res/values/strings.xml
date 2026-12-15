@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Eva Launcher</string>
+    <string name="accessibility_service_desc">Blocks 1-finger notification panel pull-down and allows 2-finger notification shade opening.</string>
+</resources>
