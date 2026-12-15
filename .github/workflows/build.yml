@@ -23,7 +23,7 @@ jobs:
           gradle-version: '8.4'
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --continue --max-workers=2 --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
