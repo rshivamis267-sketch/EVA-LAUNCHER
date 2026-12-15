@@ -599,7 +599,6 @@ private fun startEvaListening(
                 return
             }
 
-            // Read latest active state directly from SharedPreferences (never stale)
             val currentlyActive = loadEvaActiveState(context)
 
             processEvaCommand(
@@ -632,7 +631,6 @@ private fun processEvaCommand(
     val allLower = allMatches.map { it.lowercase(Locale.getDefault()).trim() }
     val cmd = rawCommand.lowercase(Locale.getDefault()).trim()
 
-    // 1. Wake Command check across all speech hypotheses ("eva open eva", "open eva", "eva open", "turn on eva", "start eva")
     val isWakeCommand = allLower.any { phrase ->
         phrase.contains("open eva") ||
                 phrase.contains("eva open") ||
@@ -649,13 +647,11 @@ private fun processEvaCommand(
         return
     }
 
-    // 2. If Eva is turned off, ignore everything else silently
     if (!isEvaActive) {
         onStatusChange("")
         return
     }
 
-    // 3. Sleep Command ("turn off eva", "eva turn off", "eva off", "stop eva")
     val isSleepCommand = allLower.any { phrase ->
         phrase.contains("turn off") ||
                 phrase.contains("eva off") ||
@@ -674,7 +670,6 @@ private fun processEvaCommand(
         .replace("please", "")
         .trim()
 
-    // 4. Calling Command ("call papa", "phone papa")
     if (cleaned.startsWith("call ") || cleaned.startsWith("phone ") || cleaned.contains(" call ")) {
         val contactQuery = cleaned
             .replace("call", "")
@@ -696,7 +691,6 @@ private fun processEvaCommand(
         }
     }
 
-    // 5. Open App Command ("open whatsapp", "open gmail", or just "whatsapp")
     val appQuery = cleaned
         .replace("open", "")
         .replace("launch", "")
@@ -835,19 +829,15 @@ private fun openGoogleAiMode(context: Context) {
 
 private fun openGoogleVoiceSearch(context: Context) {
     val voiceIntents = listOf(
-        Intent().apply {
-            component = ComponentName(
-                "com.google.android.googlequicksearchbox",
-                "com.google.android.googlequicksearchbox.VoiceSearchActivity"
-            )
-        },
-        Intent(RecognizerIntent.ACTION_WEB_SEARCH).apply {
+        Intent(Intent.ACTION_VOICE_COMMAND).apply {
             setPackage("com.google.android.googlequicksearchbox")
         },
-        Intent("android.intent.action.VOICE_ASSIST").apply {
+        Intent(Intent.ACTION_WEB_SEARCH).apply {
             setPackage("com.google.android.googlequicksearchbox")
+            putExtra("android.speech.extra.PROMPT", "Speak now")
+            putExtra("open_mic", true)
         },
-        Intent(RecognizerIntent.ACTION_WEB_SEARCH)
+        Intent(Intent.ACTION_VOICE_COMMAND)
     )
 
     for (intent in voiceIntents) {
@@ -862,23 +852,28 @@ private fun openGoogleVoiceSearch(context: Context) {
 }
 
 private fun openGoogleLens(context: Context) {
+    try {
+        val standaloneLens = context.packageManager.getLaunchIntentForPackage("com.google.ar.lens")
+        if (standaloneLens != null) {
+            standaloneLens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(standaloneLens)
+            return
+        }
+    } catch (_: Exception) {
+    }
+
     val lensIntents = listOf(
+        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
+        Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")),
+        Intent("com.google.android.apps.search.lens.LENS_MAIN").apply {
+            setPackage("com.google.android.googlequicksearchbox")
+        },
         Intent().apply {
             component = ComponentName(
                 "com.google.android.googlequicksearchbox",
                 "com.google.android.apps.search.lens.LensActivity"
             )
         },
-        Intent().apply {
-            component = ComponentName(
-                "com.google.android.googlequicksearchbox",
-                "com.google.android.apps.search.lens.LensExportedActivity"
-            )
-        },
-        Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")).apply {
-            setPackage("com.google.android.googlequicksearchbox")
-        },
-        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
         Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/upload"))
     )
 
