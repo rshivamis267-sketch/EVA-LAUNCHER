@@ -24,6 +24,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -133,7 +134,7 @@ data class CapturedNotif(
 )
 
 // ==========================================
-// LIVE REPOSITORY FOR NOTIFICATIONS & SHADE GUARD
+// LIVE BRIDGE FOR NOTIFICATIONS & 3-FINGER SHADE GUARD
 // ==========================================
 object EvaSystemBridge {
     val activeNotifications = mutableStateListOf<CapturedNotif>()
@@ -141,7 +142,7 @@ object EvaSystemBridge {
     var shadeGuardInstance: EvaShadeGuardService? = null
     var allowShadeOpenUntil: Long = 0L
 
-    fun allowShadeTemporarily(durationMs: Long = 4500L) {
+    fun allowShadeTemporarily(durationMs: Long = 5000L) {
         allowShadeOpenUntil = System.currentTimeMillis() + durationMs
     }
 
@@ -149,8 +150,8 @@ object EvaSystemBridge {
         return System.currentTimeMillis() < allowShadeOpenUntil
     }
 
-    fun openNotificationShadeWithTwoFingers() {
-        allowShadeTemporarily(5000L)
+    fun openNotificationShadeWithThreeFingers() {
+        allowShadeTemporarily(5500L)
         shadeGuardInstance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
     }
 
@@ -234,7 +235,7 @@ class EvaNotificationListener : NotificationListenerService() {
 }
 
 // ==========================================
-// 2. ACCESSIBILITY SHADE GUARD SERVICE (BLOCKS 1-FINGER PULL DOWN)
+// 2. ACCESSIBILITY SHADE GUARD (BLOCKS 1-FINGER & 2-FINGER PULL DOWN)
 // ==========================================
 class EvaShadeGuardService : AccessibilityService() {
 
@@ -251,13 +252,25 @@ class EvaShadeGuardService : AccessibilityService() {
         val pkg = event.packageName?.toString().orEmpty()
         val cls = event.className?.toString().orEmpty()
 
-        // Samsung One UI & Android SystemUI Notification Shade detection
-        if (pkg == "com.android.systemui" &&
-            (cls.contains("NotificationPanel", ignoreCase = true) ||
-                    cls.contains("StatusBar", ignoreCase = true) ||
-                    cls.contains("Shade", ignoreCase = true) ||
-                    cls.contains("QuickSettings", ignoreCase = true))
-        ) {
+        val isSystemUiShadeEvent = (pkg == "com.android.systemui" &&
+                (cls.contains("NotificationPanel", ignoreCase = true) ||
+                        cls.contains("StatusBar", ignoreCase = true) ||
+                        cls.contains("Shade", ignoreCase = true) ||
+                        cls.contains("QuickSettings", ignoreCase = true) ||
+                        (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                                cls.contains("FrameLayout", ignoreCase = true))))
+
+        val hasShadeWindow = try {
+            windows?.any { win ->
+                win.type == AccessibilityWindowInfo.TYPE_SYSTEM &&
+                        (win.title?.toString()?.contains("Notification", ignoreCase = true) == true ||
+                                win.title?.toString()?.contains("Quick settings", ignoreCase = true) == true)
+            } == true
+        } catch (_: Exception) {
+            false
+        }
+
+        if (isSystemUiShadeEvent || hasShadeWindow) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
             } else {
@@ -295,7 +308,7 @@ class MainActivity : ComponentActivity() {
         })
 
         setContent {
-            EvaLauncherStep6(
+            EvaLauncherFinal(
                 currentPage = currentPageState.value,
                 onPageChange = { currentPageState.value = it },
                 isTodoOpen = isTodoOpenState.value,
@@ -344,7 +357,7 @@ fun GoogleAiModeIcon(tint: Color, size: Dp = 20.dp) {
 }
 
 @Composable
-fun EvaLauncherStep6(
+fun EvaLauncherFinal(
     currentPage: LauncherPage,
     onPageChange: (LauncherPage) -> Unit,
     isTodoOpen: Boolean,
@@ -368,8 +381,9 @@ fun EvaLauncherStep6(
 
     // Multi-finger Gesture Detector:
     // - 3-Finger Left/Right: Switch Pages
-    // - 2-Finger Up (from bottom/center): Open To-Do List
-    // - 2-Finger Down (from top/center): Open System Notification Shade
+    // - 3-Finger Swipe Down: Open Notification Panel (1-finger & 2-finger blocked)
+    // - 2-Finger Swipe Up: Open To-Do Drawer
+    // - 2-Finger Swipe Down: Close To-Do Drawer (ONLY when To-Do is open)
     val multiFingerModifier = Modifier.pointerInput(currentPage, isTodoOpen) {
         awaitEachGesture {
             var startX: Float? = null
@@ -403,31 +417,33 @@ fun EvaLauncherStep6(
                         val deltaY = lastY - startY
                         val threshold = 80f
 
-                        if (maxFingers >= 3 && abs(deltaX) > abs(deltaY)) {
-                            if (deltaX < -threshold && !isTodoOpen) {
-                                when (currentPage) {
-                                    LauncherPage.LEFT_FOLDERS -> onPageChange(LauncherPage.CENTER_HOME)
-                                    LauncherPage.CENTER_HOME -> onPageChange(LauncherPage.RIGHT_APPS)
-                                    LauncherPage.RIGHT_APPS -> {}
+                        if (maxFingers >= 3) {
+                            if (abs(deltaX) > abs(deltaY)) {
+                                // 3-Finger Horizontal -> Page Switch
+                                if (deltaX < -threshold && !isTodoOpen) {
+                                    when (currentPage) {
+                                        LauncherPage.LEFT_FOLDERS -> onPageChange(LauncherPage.CENTER_HOME)
+                                        LauncherPage.CENTER_HOME -> onPageChange(LauncherPage.RIGHT_APPS)
+                                        LauncherPage.RIGHT_APPS -> {}
+                                    }
+                                } else if (deltaX > threshold && !isTodoOpen) {
+                                    when (currentPage) {
+                                        LauncherPage.RIGHT_APPS -> onPageChange(LauncherPage.CENTER_HOME)
+                                        LauncherPage.CENTER_HOME -> onPageChange(LauncherPage.LEFT_FOLDERS)
+                                        LauncherPage.LEFT_FOLDERS -> {}
+                                    }
                                 }
-                            } else if (deltaX > threshold && !isTodoOpen) {
-                                when (currentPage) {
-                                    LauncherPage.RIGHT_APPS -> onPageChange(LauncherPage.CENTER_HOME)
-                                    LauncherPage.CENTER_HOME -> onPageChange(LauncherPage.LEFT_FOLDERS)
-                                    LauncherPage.LEFT_FOLDERS -> {}
-                                }
+                            } else if (deltaY > threshold) {
+                                // 3-Finger Swipe Down -> Open System Notification Panel
+                                EvaSystemBridge.openNotificationShadeWithThreeFingers()
                             }
                         } else if (maxFingers == 2 && abs(deltaY) > abs(deltaX)) {
                             if (deltaY < -threshold && currentPage == LauncherPage.CENTER_HOME) {
                                 // 2-Finger Swipe Up -> Open To-Do Drawer
                                 onTodoOpenChange(true)
-                            } else if (deltaY > threshold) {
-                                if (isTodoOpen) {
-                                    onTodoOpenChange(false)
-                                } else {
-                                    // 2-Finger Swipe Down -> Open System Notification Shade
-                                    EvaSystemBridge.openNotificationShadeWithTwoFingers()
-                                }
+                            } else if (deltaY > threshold && isTodoOpen) {
+                                // 2-Finger Swipe Down -> Close To-Do Drawer ONLY (never opens shade)
+                                onTodoOpenChange(false)
                             }
                         }
                     }
@@ -487,11 +503,7 @@ fun EvaLauncherStep6(
 }
 
 // ==========================================
-// CENTER HOME SCREEN:
-// 1. TOP NOTIFICATION APPS PILL (ABOVE CLOCK) + IN-PLACE POPUP
-// 2. CLOCK + STEALTH DOT
-// 3. SCREEN DRAW GESTURES (G, W, Y, L, S)
-// 4. BOTTOM GOOGLE + EVA + AI BAR
+// CENTER HOME SCREEN
 // ==========================================
 @Composable
 fun CenterHomeScreen(
@@ -510,10 +522,8 @@ fun CenterHomeScreen(
     var strokePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var detectedBadge by remember { mutableStateOf("") }
 
-    // Selected App Package for In-Place Notification Popup
     var selectedNotifPackage by remember { mutableStateOf<String?>(null) }
 
-    // Group active notifications by app package
     val groupedNotifications = EvaSystemBridge.activeNotifications.groupBy { it.packageName }
     val appPackagesWithNotifs = groupedNotifications.keys.toList()
 
@@ -551,6 +561,13 @@ fun CenterHomeScreen(
         if (detectedBadge.isNotEmpty()) {
             delay(1400L)
             detectedBadge = ""
+        }
+    }
+
+    LaunchedEffect(evaStatusText) {
+        if (evaStatusText.isNotEmpty() && !isListening) {
+            delay(2200L)
+            evaStatusText = ""
         }
     }
 
@@ -594,7 +611,6 @@ fun CenterHomeScreen(
                         )
                     }
                 } else {
-                    // Sleek Pill Box [ o  o  o  o ] holding app icons with active notifications
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -647,7 +663,6 @@ fun CenterHomeScreen(
                                         }
                                     }
 
-                                    // Unread badge dot if more than 1
                                     if (count > 1) {
                                         Box(
                                             modifier = Modifier
@@ -672,7 +687,7 @@ fun CenterHomeScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // 2. CLOCK + DATE + STEALTH EVA DOT (BELOW NOTIFICATION PILL)
+                // 2. CLOCK + DATE + STEALTH EVA DOT
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = currentTime,
@@ -696,7 +711,7 @@ fun CenterHomeScreen(
                 )
             }
 
-            // 3. CENTER SCREEN DRAW GESTURE CANVAS (G, W, Y, L, S)
+            // 3. CENTER SCREEN DRAW GESTURE CANVAS
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -890,7 +905,7 @@ fun CenterHomeScreen(
             }
         }
 
-        // IN-PLACE NOTIFICATION POPUP DIALOG (OPENS FULL NOTIFICATION WITHOUT LAUNCHING FULL APP)
+        // IN-PLACE NOTIFICATION POPUP DIALOG
         if (selectedNotifPackage != null) {
             val pkg = selectedNotifPackage!!
             val itemsForApp = EvaSystemBridge.activeNotifications.filter { it.packageName == pkg }
@@ -1003,7 +1018,7 @@ fun CenterHomeScreen(
 }
 
 // ==========================================
-// LEFT PAGE: FOLDERS + DRAW GESTURES + SHADE GUARD SETTINGS
+// LEFT PAGE: SHADE GUARD + FOLDERS + DRAW GESTURES (WITH CLEAR ON/OFF CARD)
 // ==========================================
 @Composable
 fun LeftFoldersAndGesturesScreen(
@@ -1032,7 +1047,7 @@ fun LeftFoldersAndGesturesScreen(
             .fillMaxSize()
             .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
-        // SECTION 0: 1-FINGER NOTIFICATION SHADE BLOCK SETTING
+        // SECTION 0: NOTIFICATION SHADE GUARD (BLOCKS 1-FINGER & 2-FINGER)
         item {
             Text(
                 text = "NOTIFICATION SHADE GUARD",
@@ -1054,13 +1069,13 @@ fun LeftFoldersAndGesturesScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Block 1-Finger Pull Down",
+                        text = "Block 1 & 2-Finger Pull Down",
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = if (isAccessibilityActive) "Use 2-finger swipe down to open" else "Tap 'Setup' to grant Accessibility",
+                        text = if (isAccessibilityActive) "Use 3-finger swipe down to open" else "Tap 'SETUP' to enable Accessibility",
                         color = Color(0xFF757575),
                         fontSize = 11.sp
                     )
@@ -1216,7 +1231,7 @@ fun LeftFoldersAndGesturesScreen(
             }
         }
 
-        // SECTION 2: SCREEN DRAW GESTURES SETTINGS
+        // SECTION 2: SCREEN DRAW GESTURES (WITH CLEAR ON/OFF CARD + ADD GESTURE)
         item {
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -1233,37 +1248,59 @@ fun LeftFoldersAndGesturesScreen(
                     letterSpacing = 1.2.sp
                 )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (drawGesturesEnabled) "ON" else "OFF",
-                        color = if (drawGesturesEnabled) Color(0xFF4CAF50) else Color(0xFFEF5350),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(Color(0xFF1A1A1A), RoundedCornerShape(6.dp))
-                            .clickable { onToggleDrawGestures(!drawGesturesEnabled) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .background(Color(0xFF1A1A1A), RoundedCornerShape(6.dp))
+                        .clickable { showAddDrawGestureDialog = true }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add Gesture",
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
                     )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .background(Color(0xFF1A1A1A), RoundedCornerShape(6.dp))
-                            .clickable { showAddDrawGestureDialog = true }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add Gesture",
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("Add", color = Color.White, fontSize = 12.sp)
-                    }
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text("Add Gesture", color = Color.White, fontSize = 12.sp)
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Dedicated Master ON/OFF Card for Screen Draw Gestures
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF121212), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0xFF222222), RoundedCornerShape(12.dp))
+                    .clickable { onToggleDrawGestures(!drawGesturesEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Screen Draw Gestures",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (drawGesturesEnabled) "Active — Home screen par letter draw karein" else "Disabled — Screen drawing band hai",
+                        color = Color(0xFF757575),
+                        fontSize = 11.sp
+                    )
+                }
+
+                Text(
+                    text = if (drawGesturesEnabled) "CHALU (ON)" else "BAND (OFF)",
+                    color = if (drawGesturesEnabled) Color(0xFF4CAF50) else Color(0xFFEF5350),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(Color(0xFF1E1E1E), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1319,7 +1356,7 @@ fun LeftFoldersAndGesturesScreen(
         }
     }
 
-    // DIALOGS FOR FOLDERS & DRAW GESTURES
+    // DIALOGS
     if (showCreateFolderDialog) {
         var folderName by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showCreateFolderDialog = false }) {
@@ -1668,7 +1705,7 @@ private fun loadAppIconBitmap(context: Context, packageName: String): ImageBitma
 }
 
 // ==========================================
-// GESTURE RECOGNIZER, EVA VOICE, ALL APPS, TO-DO & STORAGE
+// GESTURE RECOGNIZER & FLASHLIGHT
 // ==========================================
 private fun recognizeDrawnLetter(points: List<Offset>): String? {
     if (points.size < 8) return null
@@ -1730,21 +1767,31 @@ private fun recognizeDrawnLetter(points: List<Offset>): String? {
 }
 
 private var isTorchOnState = false
-private fun toggleFlashlight(context: Context): Boolean {
+
+private fun setFlashlight(context: Context, turnOn: Boolean): Boolean {
     return try {
         val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
             cameraManager.getCameraCharacteristics(id)
                 .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
         } ?: return false
-        isTorchOnState = !isTorchOnState
-        cameraManager.setTorchMode(cameraId, isTorchOnState)
-        isTorchOnState
+        cameraManager.setTorchMode(cameraId, turnOn)
+        isTorchOnState = turnOn
+        true
     } catch (_: Exception) {
         false
     }
 }
 
+private fun toggleFlashlight(context: Context): Boolean {
+    val targetState = !isTorchOnState
+    setFlashlight(context, targetState)
+    return isTorchOnState
+}
+
+// ==========================================
+// EVA VOICE ASSISTANT ENGINE (FLASHLIGHT + DATA + HOTSPOT + BLUETOOTH + CALL + APPS)
+// ==========================================
 private fun startEvaListening(
     context: Context,
     installedApps: List<AppInfo>,
@@ -1818,6 +1865,7 @@ private fun processEvaCommand(
     val allLower = allMatches.map { it.lowercase(Locale.getDefault()).trim() }
     val cmd = rawCommand.lowercase(Locale.getDefault()).trim()
 
+    // 1. Wake Command
     val isWakeCommand = allLower.any { phrase ->
         phrase.contains("open eva") || phrase.contains("eva open") ||
                 phrase.contains("start eva") || phrase.contains("turn on eva") ||
@@ -1827,7 +1875,7 @@ private fun processEvaCommand(
 
     if (isWakeCommand) {
         onEvaActiveChange(true)
-        onStatusChange("")
+        onStatusChange("Eva Active")
         return
     }
 
@@ -1836,9 +1884,11 @@ private fun processEvaCommand(
         return
     }
 
+    // 2. Sleep Command
     val isSleepCommand = allLower.any { phrase ->
-        phrase.contains("turn off") || phrase.contains("eva off") ||
-                phrase.contains("stop eva") || phrase.contains("sleep eva")
+        phrase.contains("turn off eva") || phrase.contains("eva turn off") ||
+                phrase.contains("eva off") || phrase.contains("stop eva") ||
+                phrase.contains("sleep eva")
     }
 
     if (isSleepCommand) {
@@ -1849,6 +1899,47 @@ private fun processEvaCommand(
 
     val cleaned = cmd.replace("eva", "").replace("please", "").trim()
 
+    // 3. Flashlight / Torch Control
+    if (cleaned.contains("flashlight") || cleaned.contains("torch") || cleaned.contains("flash light")) {
+        when {
+            cleaned.contains("off") -> {
+                setFlashlight(context, false)
+                onStatusChange("Flashlight OFF")
+            }
+            cleaned.contains("on") || cleaned.contains("open") || cleaned.contains("start") -> {
+                setFlashlight(context, true)
+                onStatusChange("Flashlight ON")
+            }
+            else -> {
+                val nowOn = toggleFlashlight(context)
+                onStatusChange(if (nowOn) "Flashlight ON" else "Flashlight OFF")
+            }
+        }
+        return
+    }
+
+    // 4. Mobile Data ON / OFF Panel
+    if (cleaned.contains("mobile data") || cleaned == "data on" || cleaned == "data off" || cleaned.contains("turn on data") || cleaned.contains("turn off data")) {
+        openMobileDataPanel(context)
+        onStatusChange(if (cleaned.contains("off")) "Turn off Mobile Data" else "Turn on Mobile Data")
+        return
+    }
+
+    // 5. Hotspot ON / OFF Settings
+    if (cleaned.contains("hotspot") || cleaned.contains("hot spot") || cleaned.contains("tethering")) {
+        openHotspotSettings(context)
+        onStatusChange(if (cleaned.contains("off")) "Turn off Hotspot" else "Turn on Hotspot")
+        return
+    }
+
+    // 6. Bluetooth ON / OFF Settings
+    if (cleaned.contains("bluetooth")) {
+        openBluetoothSettings(context)
+        onStatusChange(if (cleaned.contains("off")) "Turn off Bluetooth" else "Turn on Bluetooth")
+        return
+    }
+
+    // 7. Direct Call
     if (cleaned.startsWith("call ") || cleaned.startsWith("phone ") || cleaned.contains(" call ")) {
         val contactQuery = cleaned.replace("call", "").replace("phone", "").replace("to", "").replace("\\s+".toRegex(), " ").trim()
         if (contactQuery.isNotEmpty()) {
@@ -1864,6 +1955,7 @@ private fun processEvaCommand(
         }
     }
 
+    // 8. Open App
     val appQuery = cleaned.replace("open", "").replace("launch", "").replace("start", "").replace("\\s+".toRegex(), " ").trim()
     if (appQuery.isNotEmpty()) {
         val matchedApp = findBestMatchingApp(appQuery, installedApps)
@@ -1875,6 +1967,52 @@ private fun processEvaCommand(
     }
 
     onStatusChange("\"$rawCommand\"")
+}
+
+private fun openMobileDataPanel(context: Context) {
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            return
+        }
+    } catch (_: Exception) {
+    }
+    try {
+        context.startActivity(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    } catch (_: Exception) {
+        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+}
+
+private fun openHotspotSettings(context: Context) {
+    try {
+        context.startActivity(Intent().apply {
+            component = ComponentName("com.android.settings", "com.android.settings.TetherSettings")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+        }
+    }
+}
+
+private fun openBluetoothSettings(context: Context) {
+    try {
+        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    } catch (_: Exception) {
+    }
 }
 
 private fun findBestMatchingApp(query: String, apps: List<AppInfo>): AppInfo? {
@@ -1962,6 +2100,9 @@ private fun openGoogleAiMode(context: Context) {
     }
 }
 
+// ==========================================
+// ALL APPS & TO-DO DRAWER
+// ==========================================
 @Composable
 fun AllAppsDrawerScreen(apps: List<AppInfo>, onAppLaunched: () -> Unit) {
     val context = LocalContext.current
